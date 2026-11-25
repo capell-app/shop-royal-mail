@@ -1,0 +1,119 @@
+{
+    "version": 4,
+    "package": "shop-royal-mail",
+    "scenarios": {
+        "default": {
+            "source": {
+                "ref": "HEAD",
+                "commit": "a0a9a04a33e7448423917195e540b053a8c82f86",
+                "providers": {
+                    "ShopRoyalMailMigrationMetadataServiceProvider.php": "6f4f528727c3b8f24bf52d1ce55ce061f8a2d57bcbc3dc510705f3bfb73cd00a",
+                    "ShopRoyalMailServiceProvider.php": "f681a3b4ab555c8db568f3ab11734c0b50aec6e411c2c392e52eb5861c00fbb2"
+                },
+                "configure": null
+            },
+            "disabledContributions": [],
+            "surfaces": {
+                "commands": {
+                    "shop-royal-mail": "Capell\\ShopRoyalMail\\Console\\ShopRoyalMailCommand"
+                },
+                "config-defaults": {
+                    "capell-shop-royal-mail.php": {
+                        "api_token": "<secret>",
+                        "enabled": false,
+                        "lock_wait_seconds": 45,
+                        "package.format": "parcel",
+                        "package.weight_grams": 1000,
+                        "service_code": null,
+                        "stores": []
+                    }
+                },
+                "config-keys": [
+                    "capell-shop-royal-mail",
+                    "capell-shop-royal-mail.api_token",
+                    "capell-shop-royal-mail.enabled",
+                    "capell-shop-royal-mail.lock_wait_seconds",
+                    "capell-shop-royal-mail.package",
+                    "capell-shop-royal-mail.package.format",
+                    "capell-shop-royal-mail.package.weight_grams",
+                    "capell-shop-royal-mail.service_code",
+                    "capell-shop-royal-mail.stores"
+                ],
+                "config-values": {
+                    "app.providers": [
+                        "Capell\\ShopRoyalMail\\ShopRoyalMailServiceProvider",
+                        "Capell\\ShopRoyalMail\\ShopRoyalMailMigrationMetadataServiceProvider"
+                    ]
+                },
+                "manifest-health": [
+                    [
+                        "shop-royal-mail.package-health",
+                        "Capell\\ShopRoyalMail\\Health\\ShopRoyalMailHealthCheck"
+                    ]
+                ],
+                "registries": {
+                    "Capell\\Core\\Support\\Migration\\MigrationRootRegistry": {
+                        "roots": {
+                            "capell-app/shop-royal-mail": [
+                                {
+                                    "root": "<package>/src/../database/migrations",
+                                    "tables": {
+                                        "2026_11_24_000001_create_shop_royal_mail_consignments": "shop_royal_mail_consignments"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            },
+            "uninstalledSurfaces": {
+                "commands": {
+                    "shop-royal-mail": "Capell\\ShopRoyalMail\\Console\\ShopRoyalMailCommand"
+                },
+                "config-defaults": {
+                    "capell-shop-royal-mail.php": {
+                        "api_token": "<secret>",
+                        "enabled": false,
+                        "lock_wait_seconds": 45,
+                        "package.format": "parcel",
+                        "package.weight_grams": 1000,
+                        "service_code": null,
+                        "stores": []
+                    }
+                },
+                "config-keys": [
+                    "capell-shop-royal-mail",
+                    "capell-shop-royal-mail.api_token",
+                    "capell-shop-royal-mail.enabled",
+                    "capell-shop-royal-mail.lock_wait_seconds",
+                    "capell-shop-royal-mail.package",
+                    "capell-shop-royal-mail.package.format",
+                    "capell-shop-royal-mail.package.weight_grams",
+                    "capell-shop-royal-mail.service_code",
+                    "capell-shop-royal-mail.stores"
+                ],
+                "config-values": {
+                    "app.providers": [
+                        "Capell\\ShopRoyalMail\\ShopRoyalMailServiceProvider",
+                        "Capell\\ShopRoyalMail\\ShopRoyalMailMigrationMetadataServiceProvider"
+                    ]
+                },
+                "registries": {
+                    "Capell\\Core\\Support\\Migration\\MigrationRootRegistry": {
+                        "roots": {
+                            "capell-app/shop-royal-mail": [
+                                {
+                                    "root": "<package>/src/../database/migrations",
+                                    "tables": {
+                                        "2026_11_24_000001_create_shop_royal_mail_consignments": "shop_royal_mail_consignments"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            },
+            "removableUninstalledSurfaces": []
+        }
+    }
+}

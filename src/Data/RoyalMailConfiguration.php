@@ -1,0 +1,66 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Capell\ShopRoyalMail\Data;
+
+use Capell\Shop\Exceptions\ShopDomainException;
+use SensitiveParameter;
+
+/**
+ * Trusted Click & Drop settings for one Store. The API host is fixed in code, so a mistaken or hostile setting can never
+ * send the account token to another host.
+ */
+final readonly class RoyalMailConfiguration
+{
+    public const string API_BASE = 'https://api.parcel.royalmail.com/api/v1';
+
+    private const array FORMATS = ['undefined', 'letter', 'largeLetter', 'smallParcel', 'mediumParcel', 'largeParcel', 'parcel', 'documents'];
+
+    private function __construct(
+        #[SensitiveParameter]
+        public string $token,
+        public ?string $serviceCode,
+        public int $weightGrams,
+        public string $packageFormat,
+    ) {}
+
+    /** @return array<string, mixed> */
+    public function __debugInfo(): array
+    {
+        return ['token' => '[redacted]', 'serviceCode' => $this->serviceCode, 'weightGrams' => $this->weightGrams, 'packageFormat' => $this->packageFormat];
+    }
+
+    /** @return array<string, mixed> */
+    public function __serialize(): array
+    {
+        throw new ShopDomainException('Royal Mail credentials cannot be serialised.');
+    }
+
+    public static function forStore(string $store): self
+    {
+        $config = config('capell-shop-royal-mail');
+        if (! is_array($config) || ($config['enabled'] ?? null) !== true) {
+            throw new ShopDomainException('Shop Royal Mail is disabled.');
+        }
+
+        $stores = $config['stores'] ?? null;
+        if (! is_array($stores) || ($stores[$store] ?? null) !== true) {
+            throw new ShopDomainException('This Store is not enabled for Royal Mail.');
+        }
+
+        $token = $config['api_token'] ?? null;
+        $service = $config['service_code'] ?? null;
+        $package = $config['package'] ?? null;
+        $weight = is_array($package) ? ($package['weight_grams'] ?? null) : null;
+        $format = is_array($package) ? ($package['format'] ?? null) : null;
+        if (! is_string($token) || preg_match('/\A[\x21-\x7e]{8,4096}\z/D', $token) !== 1
+            || ($service !== null && (! is_string($service) || preg_match('/\A[A-Za-z0-9_-]{1,40}\z/D', $service) !== 1))
+            || ! is_int($weight) || $weight < 1 || $weight > 30000
+            || ! is_string($format) || ! in_array($format, self::FORMATS, true)) {
+            throw new ShopDomainException('Shop Royal Mail requires a trusted API token and a valid default parcel.');
+        }
+
+        return new self($token, $service, $weight, $format);
+    }
+}

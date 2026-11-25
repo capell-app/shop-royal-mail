@@ -1,0 +1,15 @@
+[
+    {
+        "claim": "A paid order with a saved shipping address becomes one Click & Drop order, and running the step again never creates a second one.",
+        "evidence": [
+            "src/Actions/CreateShopRoyalMailConsignmentAction.php",
+            "src/Support/RoyalMailOrderRequest.php"
+        ]
+    },
+    {
+        "claim": "Shop records the dispatch with Royal Mail's tracking number only after Royal Mail reports the parcel as shipped.",
+        "evidence": [
+            "src/Actions/SyncShopRoyalMailDispatchAction.php"
+        ]
+    }
+]

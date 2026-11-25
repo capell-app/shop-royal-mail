@@ -1,0 +1,137 @@
+{
+    "manifest-version": 3,
+    "name": "capell-app/shop-royal-mail",
+    "slug": "shop-royal-mail",
+    "displayName": "Shop Royal Mail",
+    "kind": "package",
+    "capellApiVersion": "^1.0",
+    "version": "1.x-dev",
+    "description": "Royal Mail Click & Drop orders and dispatch records for paid Capell Shop orders.",
+    "product": {
+        "group": "Capell Commerce",
+        "tier": "premium",
+        "bundle": "commerce"
+    },
+    "namespace": "Capell\\ShopRoyalMail",
+    "surfaces": ["shared"],
+    "dependencies": {
+        "requires": ["capell-app/core", "capell-app/shop"],
+        "supports": [],
+        "conflicts": []
+    },
+    "providers": {
+        "metadata": [
+            "Capell\\ShopRoyalMail\\ShopRoyalMailMigrationMetadataServiceProvider"
+        ],
+        "install": [],
+        "runtime": ["Capell\\ShopRoyalMail\\ShopRoyalMailServiceProvider"],
+        "admin": [],
+        "frontend": []
+    },
+    "contributes": [
+        {
+            "type": "health-check",
+            "class": "Capell\\ShopRoyalMail\\Health\\ShopRoyalMailHealthCheck"
+        },
+        {
+            "type": "console-command",
+            "class": "Capell\\ShopRoyalMail\\Manifest\\ShopRoyalMailCommandContribution",
+            "commands": ["shop-royal-mail"],
+            "commandClasses": [
+                "Capell\\ShopRoyalMail\\Console\\ShopRoyalMailCommand"
+            ]
+        }
+    ],
+    "contributionTraceability": {
+        "deferredContributions": []
+    },
+    "database": {
+        "migrations": true,
+        "settings": false,
+        "requiredTables": ["shop_royal_mail_consignments"],
+        "protectedTables": ["shop_royal_mail_consignments"]
+    },
+    "commands": {
+        "install": null,
+        "setup": null,
+        "demo": null,
+        "doctor": null,
+        "consignment": "shop-royal-mail"
+    },
+    "actions": {
+        "createConsignment": "Capell\\ShopRoyalMail\\Actions\\CreateShopRoyalMailConsignmentAction",
+        "syncDispatch": "Capell\\ShopRoyalMail\\Actions\\SyncShopRoyalMailDispatchAction"
+    },
+    "settings": [],
+    "permissions": [],
+    "capabilities": ["fulfilment-records"],
+    "security": {
+        "riskTier": "critical",
+        "publicSurface": {
+            "routeNames": [],
+            "auth": "none",
+            "csrfExemptRoutes": [],
+            "signedRoutes": [],
+            "tokenizedRoutes": [],
+            "webhookRoutes": [],
+            "throttledRoutes": []
+        },
+        "sensitiveData": {
+            "encryptedFields": [
+                "Capell\\ShopRoyalMail\\Models\\ShopRoyalMailConsignment::$tracking_number"
+            ],
+            "hashedTokenFields": [],
+            "redactedOutputClasses": [
+                "Capell\\ShopRoyalMail\\Data\\RoyalMailConfiguration"
+            ],
+            "plaintextJustifications": []
+        },
+        "publicOutput": {
+            "cacheSafe": true,
+            "forbidAuthoringSurface": true,
+            "forbidSecrets": true,
+            "forbidPublicBladeQueries": true
+        },
+        "externalHttpClients": {
+            "requiresTimeouts": true,
+            "requiresSecretRedaction": true,
+            "clients": ["Capell\\ShopRoyalMail\\Support\\RoyalMailTransport"]
+        },
+        "adminSurface": {
+            "authorization": "none",
+            "permissions": []
+        }
+    },
+    "performance": {
+        "frontendRenderBudgetMs": 0,
+        "adminQueryBudget": 40,
+        "cacheTags": [],
+        "cacheSafety": {
+            "cacheable": false,
+            "variesBy": [],
+            "sensitiveOutput": false,
+            "invalidationSources": [],
+            "queueInvalidation": false
+        }
+    },
+    "healthChecks": [
+        {
+            "key": "shop-royal-mail.package-health",
+            "label": "Shop Royal Mail tables are loaded.",
+            "class": "Capell\\ShopRoyalMail\\Health\\ShopRoyalMailHealthCheck",
+            "severity": "critical",
+            "surface": "shared"
+        }
+    ],
+    "commercial": {
+        "proposedLicense": "paid",
+        "requestedCertification": "first-party",
+        "supportPolicy": "priority",
+        "privateDocsRequested": true
+    },
+    "marketplace": {
+        "summary": "Royal Mail Click & Drop orders and dispatch records for paid Capell Shop orders.",
+        "screenshots": [],
+        "categories": ["commerce"]
+    }
+}
