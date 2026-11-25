@@ -8,8 +8,6 @@
     },
     {
         "claim": "Shop records the dispatch with Royal Mail's tracking number only after Royal Mail reports the parcel as shipped.",
-        "evidence": [
-            "src/Actions/SyncShopRoyalMailDispatchAction.php"
-        ]
+        "evidence": ["src/Actions/SyncShopRoyalMailDispatchAction.php"]
     }
 ]

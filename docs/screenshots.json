@@ -4,10 +4,7 @@
     "generatedFor": "shared-capell-screenshot-runner",
     "provenancePolicy": "runner-only-v1",
     "requiresInstalledPackage": true,
-    "composerRequires": [
-        "capell-app/shop-royal-mail",
-        "capell-app/shop"
-    ],
+    "composerRequires": ["capell-app/shop-royal-mail", "capell-app/shop"],
     "outputDirectory": "packages/shop-royal-mail/docs/screenshots",
     "entries": []
 }
