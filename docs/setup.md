@@ -4,15 +4,16 @@ Install Capell Shop and apply its migrations before installing the adapter. The 
 
 Configure it in `config/capell-shop-royal-mail.php`. Supply the token from the host secret store.
 
-| Setting                | Value                                                                                                                       |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `enabled`              | Set `true` once the token is in place                                                                                       |
-| `api_token`            | The Click & Drop API token for your Royal Mail account                                                                      |
-| `stores`               | An array of eligible Store IDs mapped to `true`                                                                             |
-| `service_code`         | Optional postage service code from your Click & Drop account. Leave it empty to let your account's rules choose             |
-| `lock_wait_seconds`    | How long a second run waits for a run already creating the same order, from 0 upwards. Defaults to 45                       |
-| `package.weight_grams` | The weight of every parcel, from 1 to 30,000. Shop does not hold product weights                                            |
-| `package.format`       | Royal Mail's package format: `letter`, `largeLetter`, `smallParcel`, `mediumParcel`, `largeParcel`, `parcel` or `documents` |
+| Setting                    | Value                                                                                                                                      |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `enabled`                  | Set `true` once the token is in place                                                                                                      |
+| `api_token`                | The Click & Drop API token for your Royal Mail account                                                                                     |
+| `stores`                   | An array of eligible Store IDs mapped to `true`                                                                                            |
+| `service_code`             | Optional postage service code from your Click & Drop account. Leave it empty to let your account's rules choose                            |
+| `lock_wait_seconds`        | How long a second run waits for a run already creating the same order, from 0 upwards. Defaults to 45                                      |
+| `package.weight_grams`     | The weight of a unit whose variant has no shipping weight, from 1 to 30,000. An order with no weighed variant is one parcel of this weight |
+| `package.max_weight_grams` | The most one parcel may weigh, from 1 to 30,000 (Royal Mail's limit). Heavier orders are split into several parcels. Defaults to 30,000    |
+| `package.format`           | Royal Mail's package format: `letter`, `largeLetter`, `smallParcel`, `mediumParcel`, `largeParcel`, `parcel` or `documents`                |
 
 The token is sent only to Royal Mail's Click & Drop API host, which is fixed in the package. It is never printed, logged or serialised.
 
@@ -20,13 +21,19 @@ The token is sent only to Royal Mail's Click & Drop API host, which is fixed in 
 
 Run them from the console, or call the Actions from a trusted host.
 
-1. `php artisan shop-royal-mail consign STORE ORDER_ID` creates the Click & Drop order for a paid order whose shipping treatment is a fixed shipment and that has a saved delivery address. The order reference sent to Royal Mail is the order's support reference. Running it again returns the same Click & Drop order. If Royal Mail created the order but the answer was lost, the next run finds it by reference and does not create a second one. Print the label in Click & Drop.
+1. `php artisan shop-royal-mail consign STORE ORDER_ID` creates the Click & Drop order for a paid order whose shipping treatment is a fixed shipment and that has a saved delivery address. The order reference sent to Royal Mail is the order's support reference. Running it again returns the same Click & Drop order. If Royal Mail created the order but the answer was lost, the next run finds it by reference and does not create a second one.
 2. `php artisan shop-royal-mail sync STORE ORDER_ID` asks Royal Mail whether the parcel has shipped. Once it has, Shop records the dispatch with carrier `royal-mail` and Royal Mail's tracking number. A parcel Royal Mail marks shipped without a tracking number is reported as an error, so the dispatch can be recorded by hand. Until the parcel ships it changes nothing. Schedule it for orders you have consigned. A fully refunded order cannot be dispatched, as Shop's [shipment guide](../../shop/docs/shipment.md) describes.
+
+## Print the label
+
+Once Royal Mail holds the order, the order screen offers a **Royal Mail label** action. It fetches the postage label PDF from Click & Drop and saves it as a private attachment on the order, where you download it. Running it again with the same request keeps the one saved file. Royal Mail offers labels through the API to OBA accounts only; on any other account the action reports that no label came back and saves nothing, so print the label in Click & Drop instead.
 
 ## What is sent to Royal Mail
 
-The delivery name and address, the order reference, the order date, the goods subtotal after any discount, the shipping charge, the total, the currency and one parcel. The adapter supports GBP, EUR and USD. It does not send the buyer's email address or phone number, so Royal Mail does not send the buyer notifications. Shop does not hold product weights, so every order uses the one configured parcel. Add per-order weights in your host before relying on postage costs.
+The delivery name and address, the order reference, the order date, the goods subtotal after any discount, the shipping charge, the order tax, the total, the currency and the parcels. The adapter supports GBP, EUR and USD. It does not send the buyer's email address or phone number, so Royal Mail does not send the buyer notifications.
+
+Each unit weighs its variant's shipping weight, set in Shop, or `package.weight_grams` when the variant has none. Units are packed heaviest first into parcels of at most `package.max_weight_grams`, or the format's own limit when that is lower: 100 g for `letter`, 750 g for `largeLetter`, 2,000 g for `smallParcel` and 20,000 g for `mediumParcel`. An order holding a unit heavier than that is refused before anything is sent. Every parcel uses `package.format`.
 
 ## What is not checked yet
 
-Local tests fake Royal Mail's API from its published Swagger document. They do not attest to a real account: the API host, the token, your account's postage services and the handling of an unknown reference have not been run against Royal Mail. Run `consign` and `sync` once against a real test order before relying on them. Label download, cancellation and manifests are not part of this package.
+Local tests fake Royal Mail's API from its published Swagger document. They do not attest to a real account: the API host, the token, your account's postage services and the handling of an unknown reference have not been run against Royal Mail. Run `consign` and `sync` once against a real test order before relying on them. Label download has not been run against an OBA account. Cancellation and manifests are not part of this package.

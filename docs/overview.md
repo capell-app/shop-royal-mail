@@ -46,7 +46,7 @@ Docs gap: add `docs/screenshots.json` before promoting this package with visual 
 
 - Required packages: `capell-app/core`, `capell-app/shop`.
 - Admin navigation: no admin page or resource contribution is declared.
-- Admin/editor extensions: none declared.
+- Admin/editor extensions: `configurator: ShopRoyalMailLabelContribution`.
 - Permissions: no package permission declarations or Shield gates detected; host access rules still apply.
 - Public routes: none declared.
 - Database changes: package migrations are declared.

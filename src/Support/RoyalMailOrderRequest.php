@@ -13,7 +13,8 @@ use Illuminate\Support\Carbon;
 
 /**
  * Builds the Click & Drop `CreateOrderRequest` for one paid Shop order. It sends the delivery address and the order
- * totals Royal Mail requires, and nothing else about the buyer: no email address or phone number.
+ * totals Royal Mail requires, including the order tax so subtotal, shipping and tax add up to the total, and nothing
+ * else about the buyer: no email address or phone number.
  */
 final class RoyalMailOrderRequest
 {
@@ -35,15 +36,28 @@ final class RoyalMailOrderRequest
             'countryCode' => $address->country,
         ], static fn (?string $value): bool => $value !== null && $value !== '');
 
+        // Royal Mail wants ex-tax subtotal and shipping that add up with the tax to the total. Tax-inclusive orders
+        // carry the tax inside both, so the recorded shipping tax is taken out of the shipping and the rest out of the goods.
+        $shippingCharged = $order->shipping_minor;
+        $subtotal = $order->subtotal_minor - ($order->discount_minor ?? 0);
+        if ($order->prices_include_tax) {
+            $shippingCharged -= $order->shipping_tax_minor ?? 0;
+            $subtotal = $order->total_minor - $shippingCharged - $order->tax_minor;
+        }
+
         $request = [
             'orderReference' => $reference,
             'recipient' => ['address' => $recipient],
             'orderDate' => self::placedAt($order)->utc()->format('Y-m-d\TH:i:s\Z'),
-            'subtotal' => self::decimal($order->subtotal_minor - ($order->discount_minor ?? 0)),
-            'shippingCostCharged' => self::decimal($order->shipping_minor),
+            'subtotal' => self::decimal($subtotal),
+            'shippingCostCharged' => self::decimal($shippingCharged),
+            'orderTax' => self::decimal($order->tax_minor),
             'total' => self::decimal($order->total_minor),
             'currencyCode' => $order->currency,
-            'packages' => [['weightInGrams' => $config->weightGrams, 'packageFormatIdentifier' => $config->packageFormat]],
+            'packages' => array_map(
+                static fn (int $grams): array => ['weightInGrams' => $grams, 'packageFormatIdentifier' => $config->packageFormat],
+                RoyalMailParcels::for($order, $config),
+            ),
         ];
         if ($config->serviceCode !== null) {
             $request['postageDetails'] = ['serviceCode' => $config->serviceCode];

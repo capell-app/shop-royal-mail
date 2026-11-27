@@ -6,7 +6,9 @@ namespace Capell\ShopRoyalMail;
 
 use Capell\Core\Enums\PackageTypeEnum;
 use Capell\Core\Support\Packages\AbstractPackageServiceProvider;
+use Capell\Shop\Contracts\ShopCapabilityProvider;
 use Capell\ShopRoyalMail\Console\ShopRoyalMailCommand;
+use Capell\ShopRoyalMail\Manifest\ShopRoyalMailLabelContribution;
 use Override;
 use Spatie\LaravelPackageTools\Package;
 
@@ -24,8 +26,14 @@ final class ShopRoyalMailServiceProvider extends AbstractPackageServiceProvider
         $package
             ->name(self::$name)
             ->hasConfigFile('capell-shop-royal-mail')
-            ->hasMigrations(['2026_11_24_000001_create_shop_royal_mail_consignments'])
+            ->hasMigrations(['2026_11_24_000001_create_shop_royal_mail_consignments', '2026_11_27_000002_add_shop_royal_mail_label_claim'])
             ->hasCommand(ShopRoyalMailCommand::class)
             ->hasTranslations();
+    }
+
+    #[Override]
+    protected function bootInstalledRuntime(): void
+    {
+        $this->app->tag([ShopRoyalMailLabelContribution::class], ShopCapabilityProvider::CAPABILITY_TAG);
     }
 }

@@ -17,6 +17,9 @@ use Capell\Shop\Actions\CreateStoreAction;
 use Capell\Shop\Actions\IssueShopOrderReferenceAction;
 use Capell\Shop\Actions\LinkChannelMarketAction;
 use Capell\Shop\Actions\LinkStoreSiteAction;
+use Capell\Shop\Actions\ListShopOrderActionsAction;
+use Capell\Shop\Actions\ListShopOrderAttachmentsAction;
+use Capell\Shop\Actions\PerformShopOrderActionAction;
 use Capell\Shop\Actions\PlaceShopOrderAction;
 use Capell\Shop\Actions\RecordStockMovementAction;
 use Capell\Shop\Actions\SetProductAvailabilityAction;
@@ -26,6 +29,7 @@ use Capell\Shop\Data\ChannelMarketData;
 use Capell\Shop\Data\ConfirmShopOrderPaymentData;
 use Capell\Shop\Data\CreateStockLocationData;
 use Capell\Shop\Data\MarketCurrencyData;
+use Capell\Shop\Data\PerformShopOrderActionData;
 use Capell\Shop\Data\PlaceShopOrderData;
 use Capell\Shop\Data\PriceData;
 use Capell\Shop\Data\PriceListData;
@@ -38,6 +42,7 @@ use Capell\Shop\Data\ShopCheckoutAddressData;
 use Capell\Shop\Data\ShopContextData;
 use Capell\Shop\Data\ShopMarketData;
 use Capell\Shop\Data\ShopMoneyData;
+use Capell\Shop\Data\ShopOrderActionResultData;
 use Capell\Shop\Data\ShopStoreData;
 use Capell\Shop\Data\StockMovementData;
 use Capell\Shop\Data\StoreSiteData;
@@ -80,7 +85,7 @@ afterEach(function (): void {
     CarbonImmutable::setTestNow();
 });
 
-function royalMailOrder(bool $paid = true, string $shipping = 'fixed-shipment'): ShopOrder
+function royalMailOrder(bool $paid = true, string $shipping = 'fixed-shipment', int $taxBasisPoints = 0, bool $shippingTaxable = false, int $promotionMinor = 0, ?int $variantWeight = null, int $quantity = 1, bool $pricesIncludeTax = false): ShopOrder
 {
     $store = 'royal-store';
     CreateStoreAction::run(new ShopStoreData($store, 'Royal Mail fixture store', 'GBP'));
@@ -91,18 +96,24 @@ function royalMailOrder(bool $paid = true, string $shipping = 'fixed-shipment'):
     AllowMarketCurrencyAction::run(new MarketCurrencyData($store, $market->id, 'GBP'));
     config(['shop.checkout_terms' => [$store => ['web' => [$market->id => [
         'GBP' => $shipping === 'fixed-shipment'
-            ? ['shipping' => 'fixed-shipment', 'shipping_minor' => 499, 'allowed_countries' => ['GB'], 'tax_basis_points' => 0, 'shipping_taxable' => false]
+            ? ['shipping' => 'fixed-shipment', 'shipping_minor' => 499, 'allowed_countries' => ['GB'], 'tax_basis_points' => $taxBasisPoints, 'shipping_taxable' => $shippingTaxable, 'prices_include_tax' => $pricesIncludeTax]
             : ['shipping' => 'pickup', 'tax_basis_points' => 0, 'shipping_taxable' => false],
     ]]]]]);
+    if ($promotionMinor > 0) {
+        config(['shop.automatic_promotions' => [$store => ['web' => [(string) $market->id => [
+            'GBP' => ['rule' => 'fixture-promotion', 'kind' => 'fixed-minor', 'value' => $promotionMinor],
+        ]]]]]);
+    }
+
     $list = CreatePriceListAction::run(new PriceListData($store, 'retail', 'Retail'));
     $product = CreateProductAction::run(new ProductData($store, 'fixture', 'Fixture product', ProductStatus::Active));
-    $variant = CreateProductVariantAction::run(new ProductVariantData($store, $product->id, 'one', 'Variant'));
+    $variant = CreateProductVariantAction::run(new ProductVariantData($store, $product->id, 'one', 'Variant', shippingWeightGrams: $variantWeight));
     SetProductAvailabilityAction::run(new ProductAvailabilityData($store, $product->id, 'web', $market->id));
     CreatePriceAction::run(new PriceData($store, $list->id, new ShopMoneyData(1250, 'GBP'), 'web', $market->id, variantId: $variant->id));
     $location = CreateStockLocationAction::run(new CreateStockLocationData($store, 'stock', 'Stock'));
-    RecordStockMovementAction::run(new StockMovementData($store, $location->id, $variant->id, 1000, 'purchase'));
+    RecordStockMovementAction::run(new StockMovementData($store, $location->id, $variant->id, 100000, 'purchase'));
     $guest = CreateShopCartAction::run(new ShopContextData($store, 'web', $market->id, 'GBP', 'site', stockLocationId: $location->id), $list->id);
-    $cart = SetShopCartLineAction::run(new SetShopCartLineData($store, $guest->token, $guest->cart->version, $variant->id, 1));
+    $cart = SetShopCartLineAction::run(new SetShopCartLineData($store, $guest->token, $guest->cart->version, $variant->id, $quantity));
     $address = $shipping === 'fixed-shipment' ? new ShopCheckoutAddressData('Synthetic Royal Buyer', '1 Fixture Lane', 'York', 'YO1 1AA', 'GB', 'Flat 2') : null;
     $checkout = BeginShopCheckoutAction::run(new BeginShopCheckoutData($store, $guest->token, $cart->version, $address));
     $order = PlaceShopOrderAction::run(new PlaceShopOrderData($store, $guest->token, $checkout->id, 'place-royal-order'));
@@ -173,6 +184,7 @@ it('creates one Click & Drop order from a paid shipped order and never a second,
             && ($item['subtotal'] ?? null) === 12.5
             && ($item['shippingCostCharged'] ?? null) === 4.99
             && ($item['total'] ?? null) === 17.49
+            && ($item['orderTax'] ?? null) === 0.0
             && ($item['currencyCode'] ?? null) === 'GBP'
             && ($item['packages'] ?? null) === [['weightInGrams' => 750, 'packageFormatIdentifier' => 'smallParcel']]
             && ($item['postageDetails'] ?? null) === ['serviceCode' => 'TPN24']
@@ -339,4 +351,227 @@ it('has applied every Shop and package migration, so a new migration needs no te
     );
 
     expect(DB::table('migrations')->pluck('migration')->all())->toContain(...$expected);
+});
+
+it('sends Royal Mail amounts that add up: subtotal after discount, tax and shipping make the total', function (bool $shippingTaxable, int $promotionMinor, float $subtotal, float $tax, float $total): void {
+    $order = royalMailOrder(taxBasisPoints: 2000, shippingTaxable: $shippingTaxable, promotionMinor: $promotionMinor);
+    royalMailCreates();
+
+    CreateShopRoyalMailConsignmentAction::run('royal-store', $order->id);
+
+    expect(round($subtotal + $tax + 4.99, 2))->toBe($total);
+    Http::assertSent(static function (Request $request) use ($subtotal, $tax, $total): bool {
+        /** @var list<array<string, mixed>> $items */
+        $items = $request['items'] ?? [];
+        $item = $items[0] ?? [];
+
+        return ($item['subtotal'] ?? null) === $subtotal
+            && ($item['orderTax'] ?? null) === $tax
+            && ($item['shippingCostCharged'] ?? null) === 4.99
+            && ($item['total'] ?? null) === $total;
+    });
+})->with([
+    '20% VAT on goods only' => [false, 0, 12.5, 2.5, 19.99],
+    '20% VAT after a £2.50 discount' => [false, 250, 10.0, 2.0, 16.99],
+    '20% VAT on goods and taxable shipping' => [true, 0, 12.5, 3.5, 20.99],
+]);
+
+it('sends ex-tax amounts for a Store whose prices include tax, still adding up to what the buyer paid', function (bool $shippingTaxable, float $subtotal, float $shipping, float $tax, float $total): void {
+    // Bug caught: a tax-inclusive order sends its gross goods as the subtotal, so Royal Mail counts the tax twice.
+    $order = royalMailOrder(taxBasisPoints: 2000, shippingTaxable: $shippingTaxable, pricesIncludeTax: true);
+    royalMailCreates();
+
+    CreateShopRoyalMailConsignmentAction::run('royal-store', $order->id);
+
+    expect($order->total_minor)->toBe(1749)->and(round($subtotal + $shipping + $tax, 2))->toBe($total);
+    Http::assertSent(static function (Request $request) use ($subtotal, $shipping, $tax, $total): bool {
+        /** @var list<array<string, mixed>> $items */
+        $items = $request['items'] ?? [];
+        $item = $items[0] ?? [];
+
+        return ($item['subtotal'] ?? null) === $subtotal
+            && ($item['orderTax'] ?? null) === $tax
+            && ($item['shippingCostCharged'] ?? null) === $shipping
+            && ($item['total'] ?? null) === $total;
+    });
+})->with([
+    // £12.50 goods hold £2.08 VAT; £4.99 taxable shipping holds £0.83.
+    'goods only taxed' => [false, 10.42, 4.99, 2.08, 17.49],
+    'goods and shipping taxed' => [true, 10.42, 4.16, 2.91, 17.49],
+]);
+
+it('sizes the Royal Mail parcel from the variant weights and splits an order at the parcel weight limit', function (string $format, ?int $limit, array $parcels): void {
+    config(['capell-shop-royal-mail.package.format' => $format]);
+    if ($limit !== null) {
+        config(['capell-shop-royal-mail.package.max_weight_grams' => $limit]);
+    }
+
+    $order = royalMailOrder(variantWeight: 600, quantity: 5);
+    royalMailCreates();
+
+    CreateShopRoyalMailConsignmentAction::run('royal-store', $order->id);
+
+    Http::assertSent(static function (Request $request) use ($format, $parcels): bool {
+        /** @var list<array<string, mixed>> $items */
+        $items = $request['items'] ?? [];
+
+        return ($items[0]['packages'] ?? null) === array_map(
+            static fn (int $grams): array => ['weightInGrams' => $grams, 'packageFormatIdentifier' => $format],
+            $parcels,
+        );
+    });
+})->with([
+    'one medium parcel under its 20 kg limit' => ['mediumParcel', null, [3000]],
+    'split at the 2 kg small parcel limit' => ['smallParcel', null, [1800, 1200]],
+    'split at a 2 kg store limit on a medium parcel' => ['mediumParcel', 2000, [1800, 1200]],
+]);
+
+it('refuses an item heavier than its package format allows even under the configured maximum', function (): void {
+    config(['capell-shop-royal-mail.package.format' => 'smallParcel', 'capell-shop-royal-mail.package.max_weight_grams' => 30000]);
+    $order = royalMailOrder(variantWeight: 2500);
+    Http::fake();
+
+    expect(fn (): mixed => CreateShopRoyalMailConsignmentAction::run('royal-store', $order->id))
+        ->toThrow(ShopDomainException::class, 'heavier than one Royal Mail parcel');
+    Http::assertNothingSent();
+});
+
+it('refuses to send an order holding an item heavier than one parcel may weigh', function (): void {
+    config(['capell-shop-royal-mail.package.max_weight_grams' => 500, 'capell-shop-royal-mail.package.weight_grams' => 400]);
+    $order = royalMailOrder(variantWeight: 600);
+    Http::fake();
+
+    expect(fn (): mixed => CreateShopRoyalMailConsignmentAction::run('royal-store', $order->id))
+        ->toThrow(ShopDomainException::class, 'heavier than one Royal Mail parcel');
+    Http::assertNothingSent();
+});
+
+it('offers a Royal Mail label only once the order is in Click and Drop, and stores the label PDF on the order', function (): void {
+    $order = royalMailOrder();
+    $offered = static fn (): array => array_map(
+        static fn ($offer): string => $offer->action->key,
+        ListShopOrderActionsAction::run('royal-store', $order->id, 'operator-1', ['shop.orders.actions']),
+    );
+    expect($offered())->not->toContain('royal-mail-label');
+
+    royalMailCreates();
+    CreateShopRoyalMailConsignmentAction::run('royal-store', $order->id);
+    expect($offered())->toContain('royal-mail-label');
+
+    $pdf = "%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n";
+    Http::fake([
+        ROYAL_MAIL_ROOT . '/orders/9001/label*' => Http::response($pdf, 200, ['Content-Type' => 'application/pdf']),
+    ]);
+    $run = static fn (): mixed => PerformShopOrderActionAction::run(new PerformShopOrderActionData(
+        'royal-store',
+        $order->id,
+        'capell-app.shop-royal-mail.label',
+        'royal-mail-label',
+        [],
+        'label-key-1',
+        'operator-1',
+        ['shop.orders.actions'],
+    ));
+
+    $first = $run();
+    $again = $run();
+
+    expect($first->succeeded)->toBeTrue()->and($again->succeeded)->toBeTrue();
+    $attachments = ListShopOrderAttachmentsAction::run('royal-store', $order->id);
+    expect($attachments)->toHaveCount(1)
+        ->and($attachments[0]->mimeType)->toBe('application/pdf')
+        ->and($attachments[0]->fileName)->toBe('royal-mail-label-' . $order->id . '.pdf');
+    Http::assertSent(static fn (Request $request): bool => $request->method() === 'GET'
+        && $request->url() === ROYAL_MAIL_ROOT . '/orders/9001/label?documentType=postageLabel&includeReturnsLabel=false'
+        && $request->hasHeader('Authorization', 'Bearer ' . ROYAL_MAIL_TOKEN));
+    Http::assertSentCount(1);
+});
+
+function royalMailLabelRun(string $orderId, string $key): ShopOrderActionResultData
+{
+    return PerformShopOrderActionAction::run(new PerformShopOrderActionData(
+        'royal-store',
+        $orderId,
+        'capell-app.shop-royal-mail.label',
+        'royal-mail-label',
+        [],
+        $key,
+        'operator-1',
+        ['shop.orders.actions'],
+    ));
+}
+
+it('refuses a label fetch while another worker holds the database claim on the order, then stores the label once', function (): void {
+    $order = royalMailOrder();
+    royalMailCreates();
+    CreateShopRoyalMailConsignmentAction::run('royal-store', $order->id);
+    Http::fake([
+        ROYAL_MAIL_ROOT . '/orders/9001/label*' => Http::response("%PDF-1.4\n%%EOF\n", 200, ['Content-Type' => 'application/pdf']),
+    ]);
+    // Another worker's claim lives in the database, so it holds whatever cache driver this process uses.
+    $consignments = static fn () => DB::table('shop_royal_mail_consignments')->where(['store_id' => 'royal-store', 'order_id' => $order->id]);
+    $consignments()->update(['label_claimed_until' => now()->addMinute()]);
+
+    $overlapping = royalMailLabelRun($order->id, 'label-key-3');
+
+    expect($overlapping->succeeded)->toBeFalse()
+        ->and(ListShopOrderAttachmentsAction::run('royal-store', $order->id))->toBeEmpty();
+    Http::assertNothingSent();
+
+    // A claim left by a worker that died expires, and the finished fetch releases its own claim.
+    $consignments()->update(['label_claimed_until' => now()->subSecond()]);
+    expect(royalMailLabelRun($order->id, 'label-key-3')->succeeded)->toBeTrue()
+        ->and(ListShopOrderAttachmentsAction::run('royal-store', $order->id))->toHaveCount(1)
+        ->and($consignments()->value('label_claimed_until'))->toBeNull();
+    Http::assertSentCount(1);
+});
+
+it('stores the label for the longest request key Shop accepts', function (): void {
+    $order = royalMailOrder();
+    royalMailCreates();
+    CreateShopRoyalMailConsignmentAction::run('royal-store', $order->id);
+    Http::fake([
+        ROYAL_MAIL_ROOT . '/orders/9001/label*' => Http::response("%PDF-1.4\n%%EOF\n", 200, ['Content-Type' => 'application/pdf']),
+    ]);
+    $key = str_repeat('k', 160);
+
+    expect(royalMailLabelRun($order->id, $key)->succeeded)->toBeTrue()
+        ->and(royalMailLabelRun($order->id, $key)->succeeded)->toBeTrue()
+        ->and(ListShopOrderAttachmentsAction::run('royal-store', $order->id))->toHaveCount(1);
+    Http::assertSentCount(1);
+});
+
+it('refuses a Royal Mail label answer that is not a PDF and attaches nothing', function (): void {
+    $order = royalMailOrder();
+    royalMailCreates();
+    CreateShopRoyalMailConsignmentAction::run('royal-store', $order->id);
+    Http::fake([
+        ROYAL_MAIL_ROOT . '/orders/9001/label*' => Http::response(['message' => 'Feature available for OBA accounts only'], 403),
+    ]);
+
+    $result = PerformShopOrderActionAction::run(new PerformShopOrderActionData(
+        'royal-store',
+        $order->id,
+        'capell-app.shop-royal-mail.label',
+        'royal-mail-label',
+        [],
+        'label-key-2',
+        'operator-1',
+        ['shop.orders.actions'],
+    ));
+
+    expect($result->succeeded)->toBeFalse()
+        ->and($result->message)->toContain('Royal Mail did not return a label')
+        ->and($result->message)->not->toContain(ROYAL_MAIL_TOKEN);
+    expect(ListShopOrderAttachmentsAction::run('royal-store', $order->id))->toBe([]);
+});
+
+it('refuses a default parcel heavier than the parcel weight limit before anything is sent', function (): void {
+    config(['capell-shop-royal-mail.package.max_weight_grams' => 500]);
+    $order = royalMailOrder();
+    Http::fake();
+
+    expect(fn (): mixed => CreateShopRoyalMailConsignmentAction::run('royal-store', $order->id))
+        ->toThrow(ShopDomainException::class, 'valid default parcel');
+    Http::assertNothingSent();
 });

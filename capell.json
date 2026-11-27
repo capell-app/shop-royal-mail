@@ -6,6 +6,7 @@
     "kind": "package",
     "capellApiVersion": "^1.0",
     "version": "1.x-dev",
+    "launchStatus": "preview",
     "description": "Royal Mail Click & Drop orders and dispatch records for paid Capell Shop orders.",
     "product": {
         "group": "Capell Commerce",
@@ -40,6 +41,12 @@
             "commandClasses": [
                 "Capell\\ShopRoyalMail\\Console\\ShopRoyalMailCommand"
             ]
+        },
+        {
+            "type": "configurator",
+            "class": "Capell\\ShopRoyalMail\\Manifest\\ShopRoyalMailLabelContribution",
+            "key": "capell-app.shop-royal-mail.label",
+            "providerBucket": "runtime"
         }
     ],
     "contributionTraceability": {

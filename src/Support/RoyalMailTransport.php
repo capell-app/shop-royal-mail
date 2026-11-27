@@ -54,6 +54,29 @@ final class RoyalMailTransport
     }
 
     /**
+     * Fetch the postage label PDF for one Click & Drop order. Royal Mail offers labels to OBA accounts only, and any
+     * answer that is not a PDF is refused rather than stored.
+     */
+    public function label(RoyalMailConfiguration $config, int $identifier): string
+    {
+        try {
+            $response = $this->request($config)->accept('application/pdf')->get(
+                RoyalMailConfiguration::API_BASE . '/orders/' . $identifier . '/label',
+                ['documentType' => 'postageLabel', 'includeReturnsLabel' => 'false'],
+            );
+        } catch (ConnectionException) {
+            throw new ShopDomainException('Royal Mail could not be reached.');
+        }
+
+        $body = $response->body();
+        if (! $response->successful() || ! str_starts_with($body, '%PDF-')) {
+            throw new ShopDomainException('Royal Mail did not return a label for this order. Labels need a Royal Mail OBA account.');
+        }
+
+        return $body;
+    }
+
+    /**
      * @param  array<mixed>  $payload
      * @return array<string, mixed>
      */

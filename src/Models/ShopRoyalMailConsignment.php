@@ -7,6 +7,7 @@ namespace Capell\ShopRoyalMail\Models;
 use Capell\Core\Support\TableName;
 use Capell\Shop\Exceptions\ShopDomainException;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
 use Override;
 
 /**
@@ -18,6 +19,7 @@ use Override;
  * @property string $order_id
  * @property string $order_reference
  * @property int|null $order_identifier
+ * @property Carbon|null $label_claimed_until
  * @property string|null $tracking_number
  * @property string $state
  */

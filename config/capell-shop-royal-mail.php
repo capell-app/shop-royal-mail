@@ -12,9 +12,12 @@ return [
     'service_code' => null,
     // How long a second run waits for a run that is already creating the same order, in seconds.
     'lock_wait_seconds' => 45,
-    // Shop does not hold parcel weights. Every order is sent as one parcel with these figures.
+    // The parcel sent to Royal Mail. Its weight is the sum of the order's variant shipping weights; a variant with no
+    // weight counts as weight_grams, and an order with no weighed variant is one parcel of weight_grams. An order
+    // heavier than max_weight_grams is split into several parcels (Royal Mail allows at most 30000 grams each).
     'package' => [
         'weight_grams' => 1000,
         'format' => 'parcel',
+        'max_weight_grams' => 30000,
     ],
 ];

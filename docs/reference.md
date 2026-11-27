@@ -29,6 +29,7 @@ Shop Royal Mail is an **Available** Capell package in the **Capell Commerce** pr
 ### Migrations
 
 - `packages/shop-royal-mail/database/migrations/2026_11_24_000001_create_shop_royal_mail_consignments.php`
+- `packages/shop-royal-mail/database/migrations/2026_11_27_000002_add_shop_royal_mail_label_claim.php`
 
 ### Models
 
@@ -58,6 +59,7 @@ Shop Royal Mail is an **Available** Capell package in the **Capell Commerce** pr
 
 ### Manifest contributions
 
+- `configurator: Capell\ShopRoyalMail\Manifest\ShopRoyalMailLabelContribution`
 - `console-command: Capell\ShopRoyalMail\Manifest\ShopRoyalMailCommandContribution`
 - `health-check: Capell\ShopRoyalMail\Health\ShopRoyalMailHealthCheck`
 
@@ -71,7 +73,7 @@ Shop Royal Mail is an **Available** Capell package in the **Capell Commerce** pr
 - Required tables: `shop_royal_mail_consignments`.
 - Protected tables: `shop_royal_mail_consignments`.
 - Models: `ShopRoyalMailConsignment`.
-- Migration files: `2026_11_24_000001_create_shop_royal_mail_consignments.php`.
+- Migration files: `2026_11_24_000001_create_shop_royal_mail_consignments.php`, `2026_11_27_000002_add_shop_royal_mail_label_claim.php`.
 - Migration impact: run host migrations through the package install flow before opening package surfaces.
 - Deletion/retention behaviour: migrations declare restricted-delete relationships; no timed pruning or retention schedule is declared in `capell.json`.
 
