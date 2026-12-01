@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Capell\Core\Support\TableName;
 use Capell\Shop\Actions\AllowMarketCurrencyAction;
 use Capell\Shop\Actions\BeginShopCheckoutAction;
 use Capell\Shop\Actions\ConfirmShopOrderPaymentAction;
@@ -14,6 +15,7 @@ use Capell\Shop\Actions\CreateProductVariantAction;
 use Capell\Shop\Actions\CreateShopCartAction;
 use Capell\Shop\Actions\CreateStockLocationAction;
 use Capell\Shop\Actions\CreateStoreAction;
+use Capell\Shop\Actions\DispatchShopOrderAction;
 use Capell\Shop\Actions\IssueShopOrderReferenceAction;
 use Capell\Shop\Actions\LinkChannelMarketAction;
 use Capell\Shop\Actions\LinkStoreSiteAction;
@@ -24,10 +26,12 @@ use Capell\Shop\Actions\PlaceShopOrderAction;
 use Capell\Shop\Actions\RecordStockMovementAction;
 use Capell\Shop\Actions\SetProductAvailabilityAction;
 use Capell\Shop\Actions\SetShopCartLineAction;
+use Capell\Shop\Contracts\ShopOrderReferenceGenerator;
 use Capell\Shop\Data\BeginShopCheckoutData;
 use Capell\Shop\Data\ChannelMarketData;
 use Capell\Shop\Data\ConfirmShopOrderPaymentData;
 use Capell\Shop\Data\CreateStockLocationData;
+use Capell\Shop\Data\DispatchShopOrderData;
 use Capell\Shop\Data\MarketCurrencyData;
 use Capell\Shop\Data\PerformShopOrderActionData;
 use Capell\Shop\Data\PlaceShopOrderData;
@@ -58,11 +62,11 @@ use Capell\ShopRoyalMail\Models\ShopRoyalMailConsignment;
 use Capell\Tests\Support\PackageMigrationPaths;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\Request;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
 
 const ROYAL_MAIL_TOKEN = 'fixture-royal-mail-token';
 const ROYAL_MAIL_ROOT = 'https://api.parcel.royalmail.com/api/v1';
@@ -164,7 +168,7 @@ it('creates one Click & Drop order from a paid shipped order and never a second,
     Http::assertSentCount(1);
     $placed = $order->getAttribute('created_at');
     assert($placed instanceof DateTimeInterface);
-    $placedAt = Carbon::instance($placed)->utc()->format('Y-m-d\TH:i:s\Z');
+    $placedAt = Date::instance($placed)->utc()->format('Y-m-d\TH:i:s\Z');
     Http::assertSent(static function (Request $request) use ($reference, $placedAt): bool {
         /** @var list<array<string, mixed>> $items */
         $items = $request['items'] ?? [];
@@ -210,6 +214,103 @@ it('adopts the Royal Mail order when an earlier answer was lost, instead of crea
     Http::assertNotSent(static fn (Request $request): bool => $request->method() === 'POST');
 });
 
+it('qualifies the Royal Mail reference when another Store already sent the same order reference', function (): void {
+    // Bug caught: order references are unique only within a Store, so with a shared Click and Drop account a lost answer
+    // for one Store's ORDER-1 was looked up by reference and adopted another Store's parcel, label and address.
+    app()->instance(ShopOrderReferenceGenerator::class, new readonly class implements ShopOrderReferenceGenerator
+    {
+        #[Override]
+        public function generate(ShopOrder $order, int $attempt): string
+        {
+            return 'ORDER-1';
+        }
+    });
+    $order = royalMailOrder();
+    Schema::withoutForeignKeyConstraints(static fn (): bool => DB::table(TableName::resolve('shop_royal_mail_consignments'))->insert([
+        'id' => 'other-store-consignment', 'store_id' => 'other-store', 'order_id' => 'other-order',
+        'order_reference' => 'ORDER-1', 'state' => ShopRoyalMailConsignment::CLAIMED, 'created_at' => now(), 'updated_at' => now(),
+    ]));
+    royalMailCreates();
+
+    $consignment = CreateShopRoyalMailConsignmentAction::run('royal-store', $order->id);
+
+    expect($consignment->order_reference)->toMatch('/\AORDER-1-[a-f0-9]{7}\z/');
+    Http::assertSent(static fn (Request $request): bool => $request->method() === 'POST' && $request->data()['items'][0]['orderReference'] === $consignment->order_reference);
+});
+
+it('reserves a Royal Mail reference no other consignment uses, even one that looks like a qualified reference', function (): void {
+    // Bug caught: the qualified reference was derived but never checked, so when a third Store's host had already sent
+    // exactly that value, a lost answer was found by reference and this order adopted the third Store's parcel.
+    app()->instance(ShopOrderReferenceGenerator::class, new readonly class implements ShopOrderReferenceGenerator
+    {
+        #[Override]
+        public function generate(ShopOrder $order, int $attempt): string
+        {
+            return 'ORDER-1';
+        }
+    });
+    $order = royalMailOrder();
+    $firstQualified = 'ORDER-1-' . substr(hash('sha256', 'royal-store|' . $order->id . '|1'), 0, 7);
+    foreach (['other-store' => 'ORDER-1', 'third-store' => $firstQualified] as $store => $reference) {
+        Schema::withoutForeignKeyConstraints(static fn (): bool => DB::table(TableName::resolve('shop_royal_mail_consignments'))->insert([
+            'id' => $store . '-consignment', 'store_id' => $store, 'order_id' => $store . '-order',
+            'order_reference' => $reference, 'state' => ShopRoyalMailConsignment::CLAIMED, 'created_at' => now(), 'updated_at' => now(),
+        ]));
+    }
+
+    royalMailCreates();
+
+    $consignment = CreateShopRoyalMailConsignmentAction::run('royal-store', $order->id);
+
+    expect($consignment->order_reference)->toMatch('/\AORDER-1-[a-f0-9]{7}\z/')->not->toBe($firstQualified);
+});
+
+it('tries the next Royal Mail reference when another Store reserves the chosen one mid-insert', function (): void {
+    // Bug caught: two Stores checked the same free reference at once and both sent it, so either could later adopt the
+    // other's Click and Drop order. The unique index refuses the second, which moves on to a qualified reference.
+    $order = royalMailOrder();
+    $raced = false;
+    ShopRoyalMailConsignment::creating(static function (ShopRoyalMailConsignment $consignment) use (&$raced): void {
+        if (! $raced) {
+            $raced = true;
+            Schema::withoutForeignKeyConstraints(static fn (): bool => DB::table(TableName::resolve('shop_royal_mail_consignments'))->insert([
+                'id' => 'raced-consignment', 'store_id' => 'other-store', 'order_id' => 'other-order',
+                'order_reference' => $consignment->order_reference, 'state' => ShopRoyalMailConsignment::CLAIMED, 'created_at' => now(), 'updated_at' => now(),
+            ]));
+        }
+    });
+    royalMailCreates();
+
+    $consignment = CreateShopRoyalMailConsignmentAction::run('royal-store', $order->id);
+
+    expect($raced)->toBeTrue()
+        ->and($consignment->order_reference)->toBe(ShopOrderReference::query()->where('order_id', $order->id)->sole()->reference . '-' . substr(hash('sha256', 'royal-store|' . $order->id . '|1'), 0, 7));
+});
+
+it('refuses to add the reference index while consignments share a reference, and keeps both rows', function (): void {
+    // Bug caught: the index migration failed with a bare database error on an install whose consignments already
+    // shared a reference, leaving the operator no way to tell which rows needed reconciling.
+    $migration = require dirname(__DIR__, 2) . '/database/migrations/2026_11_30_000003_unique_shop_royal_mail_order_reference.php';
+    $migration->down();
+
+    $table = TableName::resolve('shop_royal_mail_consignments');
+    Schema::withoutForeignKeyConstraints(static function () use ($table): void {
+        foreach (['a', 'b'] as $store) {
+            DB::table($table)->insert([
+                'id' => 'shared-' . $store, 'store_id' => $store . '-store', 'order_id' => $store . '-order',
+                'order_reference' => 'ORDER-1', 'state' => ShopRoyalMailConsignment::CLAIMED, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+    });
+
+    expect(fn () => $migration->up())->toThrow(RuntimeException::class, 'share an order reference (ORDER-1)')
+        ->and(DB::table($table)->where('order_reference', 'ORDER-1')->count())->toBe(2);
+
+    DB::table($table)->where('id', 'shared-b')->delete();
+    $migration->up();
+    expect(Schema::hasIndex($table, TableName::namedIndex('shop_royal_mail_consignments', 'shop_royal_mail_consignments_reference_unique')))->toBeTrue();
+});
+
 it('refuses an adopted Royal Mail order that carries a different reference', function (): void {
     // Bug caught: a loose lookup match was adopted, so this order was dispatched with another parcel's tracking number.
     $order = royalMailOrder();
@@ -219,7 +320,7 @@ it('refuses an adopted Royal Mail order that carries a different reference', fun
     ]);
     Http::fake([ROYAL_MAIL_ROOT . '/orders/*' => Http::response([royalMailCreated(9002, reference: 'SOMEONE-ELSES')])]);
 
-    expect(fn () => CreateShopRoyalMailConsignmentAction::run('royal-store', $order->id))
+    expect(fn (): mixed => CreateShopRoyalMailConsignmentAction::run('royal-store', $order->id))
         ->toThrow(ShopDomainException::class, 'does not carry this order')
         ->and(ShopRoyalMailConsignment::query()->sole()->order_identifier)->toBeNull();
 });
@@ -236,7 +337,7 @@ it('does not post a second order while another run is still creating this one', 
     expect($running->get())->toBeTrue();
     Http::fake();
 
-    expect(fn () => CreateShopRoyalMailConsignmentAction::run('royal-store', $order->id))
+    expect(fn (): mixed => CreateShopRoyalMailConsignmentAction::run('royal-store', $order->id))
         ->toThrow(ShopDomainException::class, 'already creating');
     Http::assertNothingSent();
     $running->release();
@@ -267,7 +368,7 @@ it('reports why Royal Mail refused an order and keeps the claim so a retry can t
         ], 200),
     ]);
 
-    expect(fn () => CreateShopRoyalMailConsignmentAction::run('royal-store', $order->id))
+    expect(fn (): mixed => CreateShopRoyalMailConsignmentAction::run('royal-store', $order->id))
         ->toThrow(ShopDomainException::class, 'The postcode is not valid.');
     $claim = ShopRoyalMailConsignment::query()->sole();
     expect($claim->order_identifier)->toBeNull()->and($claim->state)->toBe(ShopRoyalMailConsignment::CLAIMED);
@@ -276,12 +377,12 @@ it('reports why Royal Mail refused an order and keeps the claim so a retry can t
 it('refuses an unpaid, collected or other-store order, or a disabled adapter, before Royal Mail is called', function (): void {
     Http::fake();
     $unpaid = royalMailOrder(paid: false);
-    expect(fn () => CreateShopRoyalMailConsignmentAction::run('royal-store', $unpaid->id))
+    expect(fn (): mixed => CreateShopRoyalMailConsignmentAction::run('royal-store', $unpaid->id))
         ->toThrow(ShopDomainException::class, 'not eligible');
-    expect(fn () => CreateShopRoyalMailConsignmentAction::run('another-store', $unpaid->id))
+    expect(fn (): mixed => CreateShopRoyalMailConsignmentAction::run('another-store', $unpaid->id))
         ->toThrow(ShopDomainException::class, 'not enabled');
     config(['capell-shop-royal-mail.enabled' => false]);
-    expect(fn () => CreateShopRoyalMailConsignmentAction::run('royal-store', $unpaid->id))
+    expect(fn (): mixed => CreateShopRoyalMailConsignmentAction::run('royal-store', $unpaid->id))
         ->toThrow(ShopDomainException::class, 'disabled');
     Http::assertNothingSent();
     expect(ShopRoyalMailConsignment::query()->count())->toBe(0);
@@ -290,12 +391,12 @@ it('refuses an unpaid, collected or other-store order, or a disabled adapter, be
 it('refuses a collected order and keeps the token out of every printed or serialised form', function (): void {
     Http::fake();
     $collected = royalMailOrder(shipping: 'pickup');
-    expect(fn () => CreateShopRoyalMailConsignmentAction::run('royal-store', $collected->id))
+    expect(fn (): mixed => CreateShopRoyalMailConsignmentAction::run('royal-store', $collected->id))
         ->toThrow(ShopDomainException::class, 'not eligible');
 
     $configuration = RoyalMailConfiguration::forStore('royal-store');
     expect(print_r($configuration, true))->not->toContain(ROYAL_MAIL_TOKEN)
-        ->and(fn () => serialize($configuration))->toThrow(ShopDomainException::class);
+        ->and(fn (): string => serialize($configuration))->toThrow(ShopDomainException::class);
     Http::assertNothingSent();
 });
 
@@ -337,9 +438,9 @@ it('waits for a tracking number and refuses a Royal Mail answer for a different 
     ]);
 
     // A parcel marked shipped without a tracking number is reported, not silently left undispatched.
-    expect(fn () => SyncShopRoyalMailDispatchAction::run('royal-store', $order->id))
+    expect(fn (): mixed => SyncShopRoyalMailDispatchAction::run('royal-store', $order->id))
         ->toThrow(ShopDomainException::class, 'without a tracking number')
-        ->and(fn () => SyncShopRoyalMailDispatchAction::run('royal-store', $order->id))
+        ->and(fn (): mixed => SyncShopRoyalMailDispatchAction::run('royal-store', $order->id))
         ->toThrow(ShopDomainException::class, 'no matching order');
     expect(ShopOrderShipment::query()->count())->toBe(0);
 });
@@ -487,6 +588,21 @@ it('offers a Royal Mail label only once the order is in Click and Drop, and stor
     Http::assertSentCount(1);
 });
 
+it('withdraws the Royal Mail label action when an order address is erased', function (): void {
+    $order = royalMailOrder();
+    royalMailCreates();
+    CreateShopRoyalMailConsignmentAction::run('royal-store', $order->id);
+    $offered = static fn (): array => array_map(
+        static fn ($offer): string => $offer->action->key,
+        ListShopOrderActionsAction::run('royal-store', $order->id, 'operator-1', ['shop.orders.actions']),
+    );
+    expect($offered())->toContain('royal-mail-label');
+
+    ShopOrder::query()->whereKey($order->id)->update(['address' => null]);
+
+    expect($offered())->not->toContain('royal-mail-label');
+});
+
 function royalMailLabelRun(string $orderId, string $key): ShopOrderActionResultData
 {
     return PerformShopOrderActionAction::run(new PerformShopOrderActionData(
@@ -574,4 +690,198 @@ it('refuses a default parcel heavier than the parcel weight limit before anythin
     expect(fn (): mixed => CreateShopRoyalMailConsignmentAction::run('royal-store', $order->id))
         ->toThrow(ShopDomainException::class, 'valid default parcel');
     Http::assertNothingSent();
+});
+
+/** @return list<string> */
+function royalMailOfferedSteps(string $orderId, string $store = 'royal-store'): array
+{
+    $keys = array_map(
+        static fn ($offer): string => $offer->action->key,
+        array_values(array_filter(
+            ListShopOrderActionsAction::run($store, $orderId, 'operator-1', ['shop.orders.actions']),
+            static fn ($offer): bool => $offer->capabilityKey === 'capell-app.shop-royal-mail.label',
+        )),
+    );
+    sort($keys);
+
+    return $keys;
+}
+
+function royalMailStep(string $orderId, string $action, string $key): ShopOrderActionResultData
+{
+    return PerformShopOrderActionAction::run(new PerformShopOrderActionData(
+        'royal-store',
+        $orderId,
+        'capell-app.shop-royal-mail.label',
+        $action,
+        [],
+        $key,
+        'operator-1',
+        ['shop.orders.actions'],
+    ));
+}
+
+it('runs the whole Royal Mail flow from the order actions: send, check dispatch, then label', function (): void {
+    // Bug caught: operators could only send an order to Royal Mail or record its dispatch from the console.
+    $order = royalMailOrder();
+    expect(royalMailOfferedSteps($order->id))->toBe(['royal-mail-send']);
+
+    royalMailCreates();
+    $sent = royalMailStep($order->id, 'royal-mail-send', 'send-key-1');
+    expect($sent->succeeded)->toBeTrue()
+        ->and($sent->message)->toBe('The order is in Royal Mail Click & Drop. Print the label there, or save it here with Royal Mail label.')
+        ->and(ShopRoyalMailConsignment::query()->sole()->order_identifier)->toBe(9001)
+        ->and(royalMailOfferedSteps($order->id))->toBe(['royal-mail-label', 'royal-mail-sync']);
+
+    $royalMail = new ArrayObject(['shipped' => false]);
+    Http::fake([
+        ROYAL_MAIL_ROOT . '/orders/9001' => static fn (): mixed => Http::response([royalMailCreated() + ($royalMail['shipped'] ? ['shippedOn' => '2026-11-25T09:00:00Z'] : [])]),
+    ]);
+    $waiting = royalMailStep($order->id, 'royal-mail-sync', 'sync-key-1');
+    expect($waiting->succeeded)->toBeTrue()
+        ->and($waiting->message)->toBe('Royal Mail has not shipped this parcel yet, so nothing was recorded. Check again once it has left.')
+        ->and(ShopOrderShipment::query()->count())->toBe(0);
+
+    $royalMail['shipped'] = true;
+    $dispatched = royalMailStep($order->id, 'royal-mail-sync', 'sync-key-2');
+    expect($dispatched->succeeded)->toBeTrue()
+        ->and($dispatched->message)->toBe('Royal Mail has shipped the parcel. The order is recorded as dispatched with its tracking number.')
+        ->and(ShopOrderShipment::query()->sole()->tracking_reference)->toBe('TT123456789GB')
+        ->and(royalMailOfferedSteps($order->id))->toBe(['royal-mail-label']);
+    Http::assertSentCount(2);
+});
+
+it('labels every Royal Mail order step in the operator language, not as a translation key', function (): void {
+    // Bug caught: the label button read capell-shop-royal-mail::package.label_action because it named a namespace the package never registers.
+    $order = royalMailOrder();
+    royalMailCreates();
+    $labels = static fn (): array => array_map(
+        static fn ($offer): string => $offer->action->label . ' | ' . $offer->action->description,
+        ListShopOrderActionsAction::run('royal-store', $order->id, 'operator-1', ['shop.orders.actions']),
+    );
+
+    expect($labels())->toBe(['Send to Royal Mail | Creates the order in Royal Mail Click & Drop so its label can be printed. Running it again never creates a second order.']);
+
+    CreateShopRoyalMailConsignmentAction::run('royal-store', $order->id);
+    expect(implode("\n", $labels()))->toContain('Royal Mail label | Fetches the postage label')
+        ->toContain('Check Royal Mail dispatch | ')
+        ->not->toContain('::');
+});
+
+it('offers no Royal Mail step for an order Royal Mail would refuse', function (bool $paid, string $shipping): void {
+    // Bug caught: the send button appeared on orders Royal Mail would refuse.
+    Http::fake();
+    $order = royalMailOrder(paid: $paid, shipping: $shipping);
+
+    expect(royalMailOfferedSteps($order->id))->toBe([]);
+    Http::assertNothingSent();
+})->with([
+    'unpaid' => [false, 'fixed-shipment'],
+    'collected' => [true, 'pickup'],
+]);
+
+it('offers no Royal Mail step in a Store that has not set Royal Mail up', function (): void {
+    // Bug caught: the send button appeared in Stores that never set Royal Mail up, or after it was switched off.
+    Http::fake();
+    $order = royalMailOrder();
+
+    config(['capell-shop-royal-mail.stores' => ['another-store' => true]]);
+    expect(royalMailOfferedSteps($order->id))->toBe([]);
+    config(['capell-shop-royal-mail.stores' => ['royal-store' => false]]);
+    expect(royalMailOfferedSteps($order->id))->toBe([]);
+    config(['capell-shop-royal-mail.stores' => ['royal-store' => true], 'capell-shop-royal-mail.enabled' => false]);
+    expect(royalMailOfferedSteps($order->id))->toBe([]);
+    Http::assertNothingSent();
+});
+
+it("uses a Store's own Click and Drop token, service and parcel over the shared settings", function (): void {
+    // Bug caught: every Store had to share one Royal Mail account, one postage service and one parcel size.
+    config(['capell-shop-royal-mail.stores' => ['royal-store' => [
+        'api_token' => 'store-own-royal-mail-token',
+        'service_code' => 'CRL48',
+        'package' => ['format' => 'largeLetter', 'weight_grams' => 200],
+    ]]]);
+    $order = royalMailOrder();
+    royalMailCreates();
+
+    CreateShopRoyalMailConsignmentAction::run('royal-store', $order->id);
+
+    Http::assertSent(static function (Request $request): bool {
+        /** @var list<array<string, mixed>> $items */
+        $items = $request['items'] ?? [];
+        $item = $items[0] ?? [];
+
+        return $request->hasHeader('Authorization', 'Bearer store-own-royal-mail-token')
+            && ($item['postageDetails'] ?? null) === ['serviceCode' => 'CRL48']
+            && ($item['packages'] ?? null) === [['weightInGrams' => 200, 'packageFormatIdentifier' => 'largeLetter']];
+    });
+    expect(print_r(RoyalMailConfiguration::forStore('royal-store'), true))->not->toContain('store-own-royal-mail-token');
+});
+
+it('lets a Store leave the postage service to Click and Drop even when a shared service is set', function (): void {
+    // Bug caught: a Store could not opt out of the shared service code, so its own Click and Drop rules never applied.
+    config(['capell-shop-royal-mail.stores' => ['royal-store' => ['service_code' => null]]]);
+    $order = royalMailOrder();
+    royalMailCreates();
+
+    CreateShopRoyalMailConsignmentAction::run('royal-store', $order->id);
+
+    Http::assertSent(static function (Request $request): bool {
+        /** @var list<array<string, mixed>> $items */
+        $items = $request['items'] ?? [];
+
+        return $request->hasHeader('Authorization', 'Bearer ' . ROYAL_MAIL_TOKEN)
+            && ! array_key_exists('postageDetails', $items[0] ?? []);
+    });
+});
+
+it('refuses a mistyped or invalid Store setting before Royal Mail is called', function (mixed $settings, string $reason): void {
+    // Bug caught: a misspelt Store key was ignored, so the order went out on the shared account or service without warning.
+    config(['capell-shop-royal-mail.stores' => ['royal-store' => $settings]]);
+    $order = royalMailOrder();
+    Http::fake();
+
+    expect(fn (): mixed => CreateShopRoyalMailConsignmentAction::run('royal-store', $order->id))
+        ->toThrow(ShopDomainException::class, $reason);
+    Http::assertNothingSent();
+    expect(ShopRoyalMailConsignment::query()->count())->toBe(0);
+})->with([
+    'misspelt key' => [['service_cod' => 'CRL48'], 'unknown setting'],
+    'misspelt parcel key' => [['package' => ['weight' => 200]], 'unknown setting'],
+    'bad token' => [['api_token' => 'short'], 'trusted API token'],
+    'bad format' => [['package' => ['format' => 'crate']], 'valid default parcel'],
+    'switched off' => [false, 'not enabled'],
+]);
+
+it('neither offers nor sends Royal Mail an order already dispatched another way', function (): void {
+    // Bug caught: an order dispatched by hand still offered Send to Royal Mail, which booked a second, Royal Mail parcel.
+    $order = royalMailOrder();
+    DispatchShopOrderAction::run(new DispatchShopOrderData('royal-store', $order->id, 'courier', 'MANUAL-1', 'manual-dispatch'));
+    Http::fake();
+
+    expect(royalMailOfferedSteps($order->id))->toBe([])
+        ->and(fn (): mixed => royalMailStep($order->id, 'royal-mail-send', 'send-after-manual'))
+        ->toThrow(ShopDomainException::class, 'not available')
+        ->and(fn (): mixed => CreateShopRoyalMailConsignmentAction::run('royal-store', $order->id))
+        ->toThrow(ShopDomainException::class, 'already recorded as dispatched');
+    Http::assertNothingSent();
+    expect(ShopRoyalMailConsignment::query()->count())->toBe(0);
+});
+
+it('returns the same Royal Mail order when send runs again after the parcel was dispatched', function (): void {
+    // Bug caught: once Royal Mail's dispatch was recorded, repeating consign threw instead of returning the order Royal Mail already holds.
+    $order = royalMailOrder();
+    royalMailCreates();
+    $first = CreateShopRoyalMailConsignmentAction::run('royal-store', $order->id);
+    Http::fake([
+        ROYAL_MAIL_ROOT . '/orders/9001' => Http::response([royalMailCreated() + ['shippedOn' => '2026-11-25T09:00:00Z']]),
+    ]);
+    SyncShopRoyalMailDispatchAction::run('royal-store', $order->id);
+
+    $again = CreateShopRoyalMailConsignmentAction::run('royal-store', $order->id);
+
+    expect($again->id)->toBe($first->id)
+        ->and($again->state)->toBe(ShopRoyalMailConsignment::DISPATCHED)
+        ->and(ShopRoyalMailConsignment::query()->count())->toBe(1);
+    Http::assertSentCount(1);
 });

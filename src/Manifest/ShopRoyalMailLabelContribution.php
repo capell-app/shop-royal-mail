@@ -12,7 +12,7 @@ use Capell\Shop\Data\ShopCapabilityScopeData;
 use Capell\Shop\Enums\ShopCapabilityType;
 use Capell\Shop\Enums\ShopOperation;
 use Capell\Shop\Support\ShopCapabilityRegistry;
-use Capell\ShopRoyalMail\Capabilities\RoyalMailLabelActions;
+use Capell\ShopRoyalMail\Capabilities\RoyalMailOrderActions;
 use Capell\ShopRoyalMail\ShopRoyalMailServiceProvider;
 use Override;
 
@@ -39,7 +39,7 @@ final class ShopRoyalMailLabelContribution implements ShopCapabilityManifestCont
     #[Override]
     public static function capabilityImplementation(): string
     {
-        return RoyalMailLabelActions::class;
+        return RoyalMailOrderActions::class;
     }
 
     #[Override]

@@ -9,12 +9,14 @@ use Capell\Shop\Data\ShopCheckoutAddressData;
 use Capell\Shop\Enums\ShopOrderStatus;
 use Capell\Shop\Exceptions\ShopDomainException;
 use Capell\Shop\Models\ShopOrder;
+use Capell\Shop\Models\ShopOrderShipment;
 use Capell\Shop\Support\ShopRecordSupport;
 use Capell\ShopRoyalMail\Data\RoyalMailConfiguration;
 use Capell\ShopRoyalMail\Models\ShopRoyalMailConsignment;
 use Capell\ShopRoyalMail\Support\RoyalMailOrderRequest;
 use Capell\ShopRoyalMail\Support\RoyalMailTransport;
 use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -31,6 +33,8 @@ final class CreateShopRoyalMailConsignmentAction
     use AsFake;
     use AsObject;
 
+    private const int REFERENCE_ATTEMPTS = 5;
+
     public function __construct(private readonly RoyalMailTransport $transport) {}
 
     public function handle(string $storeId, string $orderId): ShopRoyalMailConsignment
@@ -41,17 +45,21 @@ final class CreateShopRoyalMailConsignmentAction
             throw new ShopDomainException('The order is not eligible for a Royal Mail consignment.');
         }
 
+        // A Royal Mail order that already exists is returned as it is, even once its parcel has been dispatched.
+        $confirmed = ShopRoyalMailConsignment::query()->where(['store_id' => $storeId, 'order_id' => $orderId])->whereNotNull('order_identifier')->first();
+        if ($confirmed instanceof ShopRoyalMailConsignment) {
+            return $confirmed;
+        }
+
+        $this->refuseShipped($order);
+
         try {
             $address = ShopCheckoutAddressData::fromStored($order->address ?? []);
         } catch (InvalidArgumentException $invalidArgumentException) {
             throw new ShopDomainException('The order has no valid saved shipping address.', $invalidArgumentException->getCode(), previous: $invalidArgumentException);
         }
 
-        $reference = IssueShopOrderReferenceAction::run($storeId, $orderId);
-        $consignment = ShopRoyalMailConsignment::query()->createOrFirst(
-            ['store_id' => $storeId, 'order_id' => $orderId],
-            ['id' => ShopRecordSupport::id(), 'order_reference' => $reference, 'state' => ShopRoyalMailConsignment::CLAIMED],
-        );
+        $consignment = $this->claim($storeId, $orderId, IssueShopOrderReferenceAction::run($storeId, $orderId));
         if ($consignment->order_identifier !== null) {
             return $consignment;
         }
@@ -70,6 +78,48 @@ final class CreateShopRoyalMailConsignmentAction
         }
     }
 
+    /**
+     * Click & Drop finds an order whose answer was lost by its reference alone, so the reference sent to it must name one
+     * order across every Store sharing the account. An order reference is only unique within its Store, so the reference
+     * Royal Mail sees is reserved under a unique index across all consignments: when the order's own reference is already
+     * taken (by another Store, or by a host reference that looks like a qualified one), a short hash of the Store, order
+     * and attempt is added and the next candidate tried.
+     */
+    private function claim(string $storeId, string $orderId, string $reference): ShopRoyalMailConsignment
+    {
+        $claimed = ShopRoyalMailConsignment::query()->where(['store_id' => $storeId, 'order_id' => $orderId])->first();
+        if ($claimed instanceof ShopRoyalMailConsignment) {
+            return $claimed;
+        }
+
+        for ($attempt = 0; $attempt < self::REFERENCE_ATTEMPTS; $attempt++) {
+            $candidate = $attempt === 0 ? $reference : $reference . '-' . substr(hash('sha256', $storeId . '|' . $orderId . '|' . $attempt), 0, 7);
+            if (ShopRoyalMailConsignment::query()->where('order_reference', $candidate)->exists()) {
+                continue;
+            }
+
+            try {
+                return ShopRoyalMailConsignment::query()->createOrFirst(
+                    ['store_id' => $storeId, 'order_id' => $orderId],
+                    ['id' => ShopRecordSupport::id(), 'order_reference' => $candidate, 'state' => ShopRoyalMailConsignment::CLAIMED],
+                );
+            } catch (UniqueConstraintViolationException) {
+                // Another order reserved this candidate between the check and the insert.
+                continue;
+            }
+        }
+
+        throw new ShopDomainException('No free Royal Mail reference could be reserved for this order. Try again shortly.');
+    }
+
+    /** An order already dispatched another way must not get a second, Royal Mail parcel. */
+    private function refuseShipped(ShopOrder $order): void
+    {
+        if (ShopOrderShipment::query()->where(['store_id' => $order->store_id, 'order_id' => $order->id])->exists()) {
+            throw new ShopDomainException('This order is already recorded as dispatched, so it was not sent to Royal Mail.');
+        }
+    }
+
     private function send(RoyalMailConfiguration $config, ShopOrder $order, ShopCheckoutAddressData $address, ShopRoyalMailConsignment $consignment): ShopRoyalMailConsignment
     {
         $wasClaimedHere = $consignment->wasRecentlyCreated;
@@ -81,10 +131,12 @@ final class CreateShopRoyalMailConsignmentAction
         // An earlier attempt may have reached Royal Mail before its answer was lost. Adopt that order rather than create another.
         $existing = $wasClaimedHere ? null : $this->transport->findByReference($config, $consignment->order_reference);
         if ($existing !== null && ($existing['orderReference'] ?? null) !== $consignment->order_reference) {
-            throw new ShopDomainException('Royal Mail returned an order that does not carry this order\'s reference.');
+            throw new ShopDomainException("Royal Mail returned an order that does not carry this order's reference.");
         }
 
         if ($existing === null) {
+            // Checked again under the lock: someone may have recorded a manual dispatch while this run waited.
+            $this->refuseShipped($order);
             $existing = $this->create($config, $order, $address, $consignment);
         }
 

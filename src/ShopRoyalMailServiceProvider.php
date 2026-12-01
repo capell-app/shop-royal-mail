@@ -26,7 +26,7 @@ final class ShopRoyalMailServiceProvider extends AbstractPackageServiceProvider
         $package
             ->name(self::$name)
             ->hasConfigFile('capell-shop-royal-mail')
-            ->hasMigrations(['2026_11_24_000001_create_shop_royal_mail_consignments', '2026_11_27_000002_add_shop_royal_mail_label_claim'])
+            ->hasMigrations(['2026_11_24_000001_create_shop_royal_mail_consignments', '2026_11_27_000002_add_shop_royal_mail_label_claim', '2026_11_30_000003_unique_shop_royal_mail_order_reference'])
             ->hasCommand(ShopRoyalMailCommand::class)
             ->hasTranslations();
     }

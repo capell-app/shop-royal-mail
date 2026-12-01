@@ -20,7 +20,7 @@ The package is for UK sellers who already use Click & Drop for their parcels. It
 
 ## For Developers
 
-The consignment row is claimed before Royal Mail is called, so a lost response is found again by its order reference instead of creating a second Click & Drop order. The API host is fixed in code and the account token is sent only to it. Dispatch goes through Shop's own dispatch action, which keeps its refund and eligibility checks.
+The consignment row is claimed before Royal Mail is called, so a lost response is found again by its order reference instead of creating a second Click & Drop order, and the reference sent is unique across every Store (a reference already in use gets a short code), so that lookup never matches another Store's parcel. The API host is fixed in code and the account token is sent only to it. Dispatch goes through Shop's own dispatch action, which keeps its refund and eligibility checks.
 
 ## Configure
 

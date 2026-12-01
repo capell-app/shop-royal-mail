@@ -5,7 +5,7 @@
     "displayName": "Shop Royal Mail",
     "kind": "package",
     "capellApiVersion": "^1.0",
-    "version": "1.x-dev",
+    "version": "1.0.0",
     "launchStatus": "preview",
     "description": "Royal Mail Click & Drop orders and dispatch records for paid Capell Shop orders.",
     "product": {
@@ -138,6 +138,28 @@
     },
     "marketplace": {
         "summary": "Royal Mail Click & Drop orders and dispatch records for paid Capell Shop orders.",
+        "faq": [
+            {
+                "question": "What do I need to send a Shop order to Royal Mail?",
+                "answer": "You need Shop 1.x from 1.0.10 and a Click & Drop API token. In capell-shop-royal-mail, set enabled to true, supply api_token and set the Store's entry in stores to true, or to that Store's own token, service code and parcel. Then use Send to Royal Mail on the order screen, or run shop-royal-mail consign with the Store ID and Shop order ID, for a paid order with fixed shipping and a valid saved delivery address. Set service_code to send a specific postage service code, or leave it unset to let Click & Drop choose."
+            },
+            {
+                "question": "What does Royal Mail receive about an order?",
+                "answer": "Click & Drop receives the recipient's name and delivery address, the order reference and date, the goods subtotal after discounts and before tax, the shipping charge (without its tax when prices include tax), tax, total, currency and parcel details. The buyer's email address and phone number are omitted. The adapter accepts orders in GBP, EUR and USD."
+            },
+            {
+                "question": "How does Shop work out parcel weights?",
+                "answer": "If none of the items has a shipping weight, Shop sends one parcel at package.weight_grams, which defaults to 1,000 g. Otherwise it packs units heaviest first, using that default for each unweighed unit. Each parcel uses the lower of package.max_weight_grams and the limit for package.format, such as 2,000 g for smallParcel. By default package.format is parcel and package.max_weight_grams is 30,000 g, Royal Mail's maximum. An item over the limit stops the order from being sent."
+            },
+            {
+                "question": "What happens if I run consign again after a timeout?",
+                "answer": "If Shop already has the Click & Drop order ID, it reuses that order. If the previous response was lost, Shop looks up the original order reference in Click & Drop before sending another creation request. The Click & Drop calls are tested against a fake built from Royal Mail's published API description, and consign, sync and the reference lookup have not yet been run against a real account, so run one test order through consign and sync before relying on them."
+            },
+            {
+                "question": "Can I save a postage label and bring tracking back into Shop?",
+                "answer": "Once the Click & Drop order exists, a Royal Mail OBA account can fetch its postage label as a PDF attachment on the Shop order. Labels are not available on other account types, and label download has not yet been tested against a live OBA account. Use Check Royal Mail dispatch on the order screen, or run shop-royal-mail sync, to record dispatch once Royal Mail reports a shipped date and a tracking number is available."
+            }
+        ],
         "screenshots": [],
         "categories": ["commerce"]
     }

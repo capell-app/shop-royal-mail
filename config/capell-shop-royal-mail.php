@@ -6,7 +6,8 @@ return [
     'enabled' => false,
     // The Click & Drop API token for your Royal Mail account. Supply it from the host secret store.
     'api_token' => null,
-    // Store IDs allowed to create Royal Mail orders, each mapped to true.
+    // Store IDs allowed to create Royal Mail orders. Map a Store to true to use the settings in this file, or to an array
+    // holding any of api_token, service_code and package to give that Store its own values. Unknown keys are refused.
     'stores' => [],
     // Optional default postage service code, as shown in your Click & Drop account. Leave null to let the account's rules choose.
     'service_code' => null,
