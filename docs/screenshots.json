@@ -4,6 +4,9 @@
     "generatedFor": "shared-capell-screenshot-runner",
     "provenancePolicy": "runner-only-v1",
     "requiresInstalledPackage": true,
+    "auditStatus": "visual-exempt",
+    "auditPolicy": "headless-no-visual-claims-v1",
+    "auditReason": "Shop Royal Mail provides console commands and order-action data rendered by Shop Admin, with no package-owned screen or public rendering surface. Order-screen evidence belongs to the surface package.",
     "composerRequires": ["capell-app/shop-royal-mail", "capell-app/shop"],
     "outputDirectory": "packages/shop-royal-mail/docs/screenshots",
     "entries": []
