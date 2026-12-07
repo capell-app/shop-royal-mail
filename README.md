@@ -10,7 +10,7 @@ The package is for UK sellers who already use Click & Drop for their parcels. It
 
 - **Price and availability:** Check current availability and price on the [Capell Marketplace listing](https://capell.app/marketplace/extensions/shop-royal-mail).
 - **Licence:** Check the licence terms on the [Capell Marketplace listing](https://capell.app/marketplace/extensions/shop-royal-mail).
-- **Requires:** `PHP ^8.4`, `capell-app/core ^1.0.79`, `capell-app/shop ^1.0.10`.
+- **Requires:** `PHP ^8.4`, `capell-app/core ^1.0.87`, `capell-app/shop ^1.0.10`.
 - **Install:** `composer require capell-app/shop-royal-mail:@beta`.
 
 ## Quick Start
@@ -29,7 +29,7 @@ The consignment row is claimed before Royal Mail is called, so a lost response i
 
 ## Limits And Pitfalls
 
-- Install the required Capell packages at the versions in `composer.json`: `capell-app/core ^1.0.79`, `capell-app/shop ^1.0.10`.
+- Install the required Capell packages at the versions in `composer.json`: `capell-app/core ^1.0.87`, `capell-app/shop ^1.0.10`.
 - Run migrations before opening package resources or public routes.
 
 ## Screens And Workflow

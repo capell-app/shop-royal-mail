@@ -52,6 +52,9 @@
     "contributionTraceability": {
         "deferredContributions": []
     },
+    "uninstall": {
+        "dataBehaviour": "keeps"
+    },
     "database": {
         "migrations": true,
         "settings": false,

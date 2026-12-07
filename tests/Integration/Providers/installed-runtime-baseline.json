@@ -5,10 +5,10 @@
         "default": {
             "source": {
                 "ref": "HEAD",
-                "commit": "49ccd199a8f159418c485490a6f0716b94787a31",
+                "commit": "3c096a9940bb7f6d79d427014b15d6d3c7b7fcd2",
                 "providers": {
                     "ShopRoyalMailMigrationMetadataServiceProvider.php": "6f4f528727c3b8f24bf52d1ce55ce061f8a2d57bcbc3dc510705f3bfb73cd00a",
-                    "ShopRoyalMailServiceProvider.php": "8242c4f3b438f6158abb16763548cfb2869bf5bc4473680caae450cc8cded155"
+                    "ShopRoyalMailServiceProvider.php": "113d714b1c07d381a06a3c01ddcc9a070a3780b25d1efdcc0a633d7d281f6128"
                 },
                 "configure": null
             },

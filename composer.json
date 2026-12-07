@@ -5,7 +5,7 @@
     "license": "proprietary",
     "require": {
         "php": "^8.4",
-        "capell-app/core": "^1.0.79",
+        "capell-app/core": "^1.0.87",
         "capell-app/shop": "^1.0.10"
     },
     "require-dev": {
