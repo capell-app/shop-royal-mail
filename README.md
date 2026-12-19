@@ -9,7 +9,7 @@ The shop records the order as dispatched only after Royal Mail reports that the 
 The package is for UK sellers who already use Click & Drop for their parcels. It needs a Click & Drop API token, one parcel size for the whole shop and orders that ship to a fixed address. It does not buy postage or print labels, and it does not change how the rest of your shop takes payment.
 
 - **Price and availability:** Check current availability and price on the [Capell Marketplace listing](https://capell.app/marketplace/extensions/shop-royal-mail).
-- **Licence:** Check the licence terms on the [Capell Marketplace listing](https://capell.app/marketplace/extensions/shop-royal-mail).
+- **Licence:** Published under MIT in `composer.json`.
 - **Requires:** `PHP ^8.4`, `capell-app/core ^1.0.87`, `capell-app/shop ^1.0.10`.
 - **Install:** `composer require capell-app/shop-royal-mail:@beta`.
 

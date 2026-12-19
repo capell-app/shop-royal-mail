@@ -10,7 +10,7 @@
     "description": "Royal Mail Click & Drop orders and dispatch records for paid Capell Shop orders.",
     "product": {
         "group": "Capell Commerce",
-        "tier": "premium",
+        "tier": "free",
         "bundle": "commerce"
     },
     "namespace": "Capell\\ShopRoyalMail",
@@ -134,10 +134,10 @@
         }
     ],
     "commercial": {
-        "proposedLicense": "paid",
+        "proposedLicense": "free",
         "requestedCertification": "first-party",
-        "supportPolicy": "priority",
-        "privateDocsRequested": true
+        "supportPolicy": "capell-first-party",
+        "privateDocsRequested": false
     },
     "marketplace": {
         "summary": "Royal Mail Click & Drop orders and dispatch records for paid Capell Shop orders.",

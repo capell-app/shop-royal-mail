@@ -9,7 +9,7 @@ Developer reference for `capell-app/shop-royal-mail`. Start with the [README](..
 Shop Royal Mail is an **Available** Capell package in the **Capell Commerce** product group. It ships as `capell-app/shop-royal-mail` and extends these surfaces: shared.
 
 - Status: Available
-- Tier: paid
+- Tier: free
 - Bundle: commerce
 - Composer package: `capell-app/shop-royal-mail`
 - Namespace: `Capell\ShopRoyalMail`

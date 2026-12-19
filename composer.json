@@ -2,7 +2,7 @@
     "name": "capell-app/shop-royal-mail",
     "description": "Royal Mail Click & Drop orders for Capell Shop.",
     "type": "library",
-    "license": "proprietary",
+    "license": "MIT",
     "require": {
         "php": "^8.4",
         "capell-app/core": "^1.0.87",
